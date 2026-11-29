@@ -32,10 +32,10 @@
        "notes": "the pinned runtime commit's subject is 'Build of the GNOME Runtime from: 50.6-22-g5931fffb5'; gnome-build-meta at that commit names every component's source"}
     ],
     "orcaslicer": [
-      {"name": "OrcaSlicer (Flathub build)", "version": "2.5.2", "license": "AGPL-3.0-only",
-       "pins": ["2.5.2", "8a73ec66668c3ebb8727867242da39d51ed4d3ccb19c4308bba25ff51436c56a"],
-       "source": "https://github.com/OrcaSlicer/OrcaSlicer/archive/refs/tags/v2.5.2.tar.gz",
-       "recipe": "https://github.com/flathub/com.orcaslicer.OrcaSlicer/archive/df8a25f95336.tar.gz",
+      {"name": "OrcaSlicer (Flathub build)", "version": "2.5.3", "license": "AGPL-3.0-only",
+       "pins": ["2.5.3", "cb6b9e4d3eff2e09ab63f97ba93cc5d1bcb93cea841e3a60c383dcdbac449d01"],
+       "source": "https://github.com/OrcaSlicer/OrcaSlicer/archive/refs/tags/v2.5.3.tar.gz",
+       "recipe": "https://github.com/flathub/com.orcaslicer.OrcaSlicer/archive/1a6d970b0bde.tar.gz",
        "notes": "the Flathub manifest the pinned ostree commit was built from (its commit subject names 3436cd519006)"},
       {"name": "GNOME runtime 50 (libraries only)", "version": "50.6-22-g5931fffb5", "license": "mostly LGPL/GPL, per /licenses/gnome-runtime",
        "pins": ["ac43a2a40ddb855048f7d8e42c1cfd6ae2d0ad7d88b09939f5dc371a3735f464"],
