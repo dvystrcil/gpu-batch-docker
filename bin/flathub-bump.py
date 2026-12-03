@@ -7,7 +7,7 @@
 
 Renovate can't see Flathub, so the flathub-bump workflow runs this daily. It
 edits only the pin lines in the Dockerfile and sources.json (and the version
-named in README.md and the user doc), never a parse-and-rewrite of a whole
+named in the tables of README.md and the user doc), never a parse-and-rewrite of a whole
 file, and writes nothing unless every edit applies. The last stdout line is
 `BUMPED <tool> <old> -> <new>` or `UP-TO-DATE <tool> <version>`. A move to
 another GNOME runtime branch (50 -> 51) is refused: it changes the libraries
@@ -70,6 +70,12 @@ def _sub(text: str, old: str, new: str, what: str, count_at_least: int = 1) -> s
     return text.replace(old, new)
 
 
+def _table_rows(text: str, edit) -> str:
+    """edit() applied to the Markdown table rows only: a table names the version the image pins, while a
+    sentence names what was true on a day ("On 2026-11-14 the laptop was on ...") and must not move."""
+    return "".join(edit(line) if line.lstrip().startswith("|") else line for line in text.splitlines(keepends=True))
+
+
 def _block(sources: str, tool: str) -> tuple[int, int]:
     start = sources.index(f'"{tool}": [')
     return start, sources.index("\n    ]", start)
@@ -109,9 +115,10 @@ def bump(tool: str, root: pathlib.Path, app_text: str, runtime_text: str) -> str
         block = block.replace(recipe[0], recipe[0].replace(recipe[1], new["manifest"]))
         sources = sources[:a] + block + sources[b:]
         for doc in DOCS:
-            if doc in files:  # the version as the docs name it; "v2.5.0's src/..." is history and stays
-                files[doc] = files[doc].replace(f"{t['name']} {old_v}", f"{t['name']} {new['version']}") \
-                                       .replace(f"| {t['name']} | {old_v} |", f"| {t['name']} | {new['version']} |")
+            if doc in files:  # the version as the docs' tables name it; prose is history and stays (vt350#379)
+                files[doc] = _table_rows(files[doc], lambda row: row
+                                         .replace(f"{t['name']} {old_v}", f"{t['name']} {new['version']}")
+                                         .replace(f"| {t['name']} | {old_v} |", f"| {t['name']} | {new['version']} |"))
 
     if old_rt != new["rt_commit"]:  # shared by both slicers: every occurrence moves together
         old_build = _only(re.findall(r'"version": "(\d+\.\d+-\d+-g[0-9a-f]+)"', sources), "runtime build")

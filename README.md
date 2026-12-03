@@ -95,7 +95,7 @@ Bumping PrusaSlicer: Linux builds ship only through Flathub, so the `prusaslicer
 
 Bumping OrcaSlicer: same mechanics as PrusaSlicer. Change `ORCASLICER_VERSION` (both stages), `ORCASLICER_COMMIT`, `GNOME_RUNTIME` and `GNOME_RUNTIME_COMMIT` together, from `flatpak info com.orcaslicer.OrcaSlicer` on the laptop. Use the commit the laptop prints with, so a cluster slice stays byte-identical to the laptop's. Also change `EXPECT_ORCASLICER` (`check.py`, `compose.yaml`) and the version in `build.yaml`'s pushed-image assert. Flathub's Orca is an FHS build, with its resources path compiled in as `/app/share/OrcaSlicer`, so the app lives at `/app` in the image.
 
-Orca's CLI resolves a user preset's `inherits` only under two conditions, both read from v2.5.0's `src/OrcaSlicer.cpp` and `PresetBundle.cpp`:
+Orca's CLI resolves a user preset's `inherits` only under two conditions, both read from v2.5.0's `src/OrcaSlicer.cpp` and `PresetBundle.cpp` and re-checked against v2.5.3's, where that code is unchanged ([vt350#379](https://github.com/dvystrcil/vt350/issues/379)):
 - the vendor's system profiles are in `<datadir>/system`. The GUI copies `resources/profiles/<Vendor>.opc` there on first run; the CLI never does, so `orca-datadir <dir> <Vendor>...` does.
 - the preset file itself sits in `<datadir>/user/default/<machine|process|filament>/`, because it is matched by file identity.
 
