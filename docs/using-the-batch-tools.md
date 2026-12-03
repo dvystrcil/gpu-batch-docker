@@ -245,7 +245,7 @@ asks it every day (06:17 UTC, or run it by hand from the Actions tab):
 
 Why it's built this way: the images pin the same Flathub build the laptop runs, so a slice in the cluster can be
 compared byte for byte with one on the laptop. Flathub updates the laptop on its own, so the images have to follow,
-or the two drift apart. On 2026-11-14 the laptop was already on OrcaSlicer 2.5.3 while the image still pinned 2.5.0.
+or the two drift apart. On 2026-11-14 the laptop was already on OrcaSlicer 2.5.1 while the image still pinned 2.5.0.
 
 ## Where the pieces live
 

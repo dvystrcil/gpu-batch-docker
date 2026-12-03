@@ -88,6 +88,19 @@ def test_the_docs_name_the_new_version_but_history_stays(repo):
     assert "| OrcaSlicer | 2.5.1 |" in doc and "OrcaSlicer 2.5.1 |" in doc
 
 
+def test_a_bump_leaves_dated_prose_that_names_the_old_version(repo):
+    # The docs' tables name the version the image pins; prose names what was true on a day. The rewrite
+    # was a global replace, so each bump moved "On 2026-11-14 the laptop was already on OrcaSlicer 2.5.1"
+    # on to 2.5.2 and then 2.5.3, a version released two weeks after that date (vt350#379).
+    doc = repo / "docs/using-the-batch-tools.md"
+    dated = "On 2026-11-10 the laptop ran OrcaSlicer 2.5.0 for the first time."
+    doc.write_text(doc.read_text() + "\n" + dated + "\n")
+    r = bump(repo, "orcaslicer", FIX / "orca-2.5.1.txt", gnome())
+    assert r.returncode == 0, r.stdout + r.stderr
+    text = doc.read_text()
+    assert dated in text and "| OrcaSlicer | 2.5.1 |" in text
+
+
 def test_a_bump_keeps_every_dockerfile_pin_backed_by_a_source_record(repo):
     # The same invariant tests/test_licensing.py holds the real files to.
     bump(repo, "orcaslicer", FIX / "orca-2.5.1.txt", gnome(**{RUNTIME: "a" * 64, "50.6-18-g0ed65ce92": "50.7-2-gabc1234"}))
