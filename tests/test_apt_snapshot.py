@@ -78,7 +78,10 @@ def test_the_tls_bootstrap_bundle_is_digest_pinned():
 
 
 def test_in_cluster_builds_read_apt_through_the_cache():
-    assert f"  APT_SNAPSHOT_BASE: {CACHE}\n" in BUILD
+    # The cache is the default; the repository variable APT_SNAPSHOT_BASE overrides
+    # it for a run (https://snapshot.ubuntu.com/ubuntu when the cache path is the
+    # broken one). Still the same pinned snapshot, and a person sets it: no fallback.
+    assert f"  APT_SNAPSHOT_BASE: ${{{{ vars.APT_SNAPSHOT_BASE || '{CACHE}' }}}}\n" in BUILD
     compose = _job("compose-test")
     build = compose[compose.index("- name: Build the images"):]
     lines = re.findall(r"docker buildx build[^\n]*", build)

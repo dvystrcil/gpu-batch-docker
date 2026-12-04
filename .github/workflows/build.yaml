@@ -34,7 +34,12 @@ env:
   # (homelab#1981, D-051). The URL names the cache, so a cache outage fails the
   # build; it never falls back to the live mirror. Every build below passes it,
   # so compose-test and build-image share one layer cache.
-  APT_SNAPSHOT_BASE: http://apt-cacher-ng.arc-runner.svc.cluster.local:3142/HTTPS///snapshot.ubuntu.com/ubuntu
+  # When the cache path is the broken one (apt-cacher-ng's 503 "Missing
+  # Content-Length" on snapshot InRelease, gpu-batch-docker#59), set the
+  # repository variable APT_SNAPSHOT_BASE=https://snapshot.ubuntu.com/ubuntu,
+  # re-run, then delete it. Same pinned snapshot; a person flips it, nothing
+  # falls back on its own.
+  APT_SNAPSHOT_BASE: ${{ vars.APT_SNAPSHOT_BASE || 'http://apt-cacher-ng.arc-runner.svc.cluster.local:3142/HTTPS///snapshot.ubuntu.com/ubuntu' }}
 
 jobs:
   # Build every image and RUN them chained, before anything is pushed: a
