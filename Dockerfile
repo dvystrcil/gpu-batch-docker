@@ -30,7 +30,8 @@
 #     GitHub-hosted builds). In-cluster CI passes the apt-cacher-ng form,
 #     http://apt-cacher-ng.arc-runner.svc.cluster.local:3142/HTTPS///snapshot.ubuntu.com/ubuntu.
 #     The URL names the cache, so if the cache is down the build fails; nothing
-#     falls back to the live mirror or to the snapshot direct.
+#     falls back to the live mirror or to the snapshot direct on its own. To
+#     build direct, set the repository variable APT_SNAPSHOT_BASE (build.yaml).
 #   - The pin is for the build only. ubuntu-snapshot keeps the stock
 #     ubuntu.sources at /etc/apt/ubuntu.sources.orig (outside sources.list.d, so
 #     apt ignores it), and every final stage moves it back after its last apt
