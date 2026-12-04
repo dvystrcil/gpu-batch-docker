@@ -178,11 +178,10 @@ RUN apt-get update --error-on=any -o Acquire::Retries=3 \
 # sha256 digest GitHub publishes for that release asset (FreeCAD publishes no
 # separate checksum file). Extracted at build time: a pod has no FUSE. The
 # extracted tree comes out 0700 (root only); go+rX lets uid 1000 run it.
-# 26.3 final is not out yet. rc3 replaced rc2 because its bundled Python clears
-# 2 of rc2's 9 critical CVEs (https://github.com/dvystrcil/homelab/issues/2544);
-# move the laptop to the same build so results match. Bump both together.
-ARG FREECAD_VERSION=26.3rc3
-ARG FREECAD_SHA256=a086d36d4c87279af2ddbe5a83afe90d5eff1e4fb4cfd86115d712f3c94eab5a
+# The laptop runs this same release (vt350 defaults to the 26.3 AppImage), so
+# results match. Bump both together.
+ARG FREECAD_VERSION=26.3
+ARG FREECAD_SHA256=e2028091b1e4168ce75f62f49e9a6694932f7865911a712efed1368ee96c39b2
 # --appimage-extract writes squashfs-root/ into the working directory.
 WORKDIR /tmp
 RUN set -eux; \

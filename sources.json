@@ -12,9 +12,9 @@
        "source": "https://download.blender.org/source/blender-5.3.0.tar.xz"}
     ],
     "freecad": [
-      {"name": "FreeCAD", "version": "26.3rc3", "license": "LGPL-2.1-or-later (bundled conda-forge libraries: /licenses/freecad, list in /opt/freecad/packages.txt)",
-       "pins": ["26.3rc3", "a086d36d4c87279af2ddbe5a83afe90d5eff1e4fb4cfd86115d712f3c94eab5a"],
-       "source": "https://github.com/FreeCAD/FreeCAD/archive/refs/tags/26.3rc3.tar.gz",
+      {"name": "FreeCAD", "version": "26.3", "license": "LGPL-2.1-or-later (bundled conda-forge libraries: /licenses/freecad, list in /opt/freecad/packages.txt)",
+       "pins": ["26.3", "e2028091b1e4168ce75f62f49e9a6694932f7865911a712efed1368ee96c39b2"],
+       "source": "https://github.com/FreeCAD/FreeCAD/archive/refs/tags/26.3.tar.gz",
        "notes": "the AppImage's bundled libraries are conda-forge builds; each one's source is its conda-forge feedstock at the version in packages.txt"},
       {"name": "Fasteners workbench", "version": "V0.5.64-beta", "license": "LGPL-2.1",
        "pins": ["V0.5.64-beta", "85a21e2243433e38e8e59e1e29c3d607ea4e3729"],
