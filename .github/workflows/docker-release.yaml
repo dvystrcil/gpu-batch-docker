@@ -248,6 +248,7 @@ jobs:
           deploy-images: |
             harbor.sirddail.net/ai/gpu-batch-blender
             harbor.sirddail.net/ai/gpu-batch-freecad
+            harbor.sirddail.net/ai/gpu-batch-orcaslicer
           auto-deploy: ${{ vars.AUTO_DEPLOY }}
 
       - run: echo "deploy-result=${{ steps.deploy.outputs.deploy-result }}"

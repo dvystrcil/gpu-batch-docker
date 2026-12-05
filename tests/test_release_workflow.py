@@ -19,8 +19,10 @@ GPU_BATCH = WORKFLOW.parents[3] / "gpu-batch"
 # The images dvystrcil/gpu-batch deploys (overlays/kustomization.yaml). The
 # slicers are built and promoted, but no CronJob runs them yet: release-action
 # fails a release for a listed image the deploy repo has no newTag for.
+# orcaslicer: gpu-batch's cad-replay template (homelab#2815).
 DEPLOYED = {"harbor.sirddail.net/ai/gpu-batch-blender",
-            "harbor.sirddail.net/ai/gpu-batch-freecad"}
+            "harbor.sirddail.net/ai/gpu-batch-freecad",
+            "harbor.sirddail.net/ai/gpu-batch-orcaslicer"}
 
 
 def _job(name: str) -> str:
