@@ -7,9 +7,9 @@
        "source": null, "notes": "every package's source: `apt-get source <package>` against Ubuntu 26.04 (resolute)"}
     ],
     "blender": [
-      {"name": "Blender", "version": "5.3.0", "license": "GPL-3.0-or-later (bundled libraries: /licenses/blender)",
-       "pins": ["5.3.0", "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05"],
-       "source": "https://download.blender.org/source/blender-5.3.0.tar.xz"}
+      {"name": "Blender", "version": "5.3.1", "license": "GPL-3.0-or-later (bundled libraries: /licenses/blender)",
+       "pins": ["5.3.1", "32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe"],
+       "source": "https://download.blender.org/source/blender-5.3.1.tar.xz"}
     ],
     "freecad": [
       {"name": "FreeCAD", "version": "26.3", "license": "LGPL-2.1-or-later (bundled conda-forge libraries: /licenses/freecad, list in /opt/freecad/packages.txt)",
