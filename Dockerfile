@@ -124,8 +124,8 @@ RUN apt-get update --error-on=any -o Acquire::Retries=3 \
 
 # Official tarball, verified against the sha256 blender.org publishes in
 # blender-<ver>.sha256. Bump both together.
-ARG BLENDER_VERSION=5.3.0
-ARG BLENDER_SHA256=dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05
+ARG BLENDER_VERSION=5.3.1
+ARG BLENDER_SHA256=32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe
 RUN set -eux; \
     major_minor="${BLENDER_VERSION%.*}"; \
     curl -fsSL -o /tmp/blender.tar.xz \
