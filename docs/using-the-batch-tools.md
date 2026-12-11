@@ -14,7 +14,7 @@ commands and **proves** the job produced what it promised before it reports succ
 | `freecad` | FreeCAD 26.3 + Fasteners workbench 0.5.64, `xvfb-run` | headless model edits, clash checks, mesh/STL export, also GUI-only scripts under a virtual display |
 | `blender` | Blender 5.3.1 | Cycles renders of exported meshes, on an NVIDIA GPU or the CPU |
 | `orcaslicer` | OrcaSlicer 2.5.3 | slice STLs with your own presets; print time and filament statistics |
-| `prusaslicer` | PrusaSlicer 2.9.7 | the same, with PrusaSlicer |
+| `prusaslicer` | PrusaSlicer 2.9.8 | the same, with PrusaSlicer |
 
 All four share one runner (`src/gpu_batch/runner.py`), so they all behave the same way. You give a job a
 `spec.json` and get back a `status.json`.
@@ -59,7 +59,7 @@ Match the image versions, or your results will differ from anyone else's:
 | Fasteners workbench | V0.5.64-beta (`85a21e22`) | FreeCAD Addon Manager, or clone at that commit into FreeCAD's `Mod/` |
 | Blender | 5.3.1 | blender.org (the official tarball; the snap tracks newer releases) |
 | OrcaSlicer | 2.5.3 | Flathub or GitHub releases |
-| PrusaSlicer | 2.9.7 | Flathub or GitHub releases |
+| PrusaSlicer | 2.9.8 | Flathub or GitHub releases |
 | Python | 3.14 for the runner; numpy for some scripts | your distro |
 | `xvfb-run` | any | `apt install xvfb`, for FreeCAD scripts that need the GUI |
 
