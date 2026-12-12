@@ -255,8 +255,8 @@ USER 1000:1000
 # together; Renovate can't see Flathub.
 FROM ubuntu-snapshot AS prusaslicer-fetch
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG PRUSASLICER_VERSION=2.9.7
-ARG PRUSASLICER_COMMIT=22caa5995fef8170cbed1d404f993996e5552e47159391666a7b096a85d8f641
+ARG PRUSASLICER_VERSION=2.9.8
+ARG PRUSASLICER_COMMIT=1e56c9157b538e72cbe2ba68ef8207deb7a37faef3c27a1d7bb760d4ff592bfa
 ARG GNOME_RUNTIME=50
 ARG GNOME_RUNTIME_COMMIT=8b37fd23bea4efe59d4919650f645271f52a9150247051617b37aa8136528a11
 RUN apt-get update --error-on=any -o Acquire::Retries=3 \
@@ -303,7 +303,7 @@ RUN set -eux; \
       > /usr/local/bin/prusa-slicer; \
     chmod 755 /usr/local/bin/prusa-slicer
 
-ARG PRUSASLICER_VERSION=2.9.7
+ARG PRUSASLICER_VERSION=2.9.8
 ENV PRUSASLICER_VERSION=${PRUSASLICER_VERSION}
 
 # Ship the stock apt sources: the snapshot pin is for the build only (homelab#1981).
