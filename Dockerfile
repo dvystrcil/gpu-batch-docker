@@ -330,8 +330,8 @@ USER 1000:1000
 # prusaslicer-fetch: install with flatpak, pin both ostree commits, copy files.
 FROM ubuntu-snapshot AS orcaslicer-fetch
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ARG ORCASLICER_VERSION=2.5.3
-ARG ORCASLICER_COMMIT=cb6b9e4d3eff2e09ab63f97ba93cc5d1bcb93cea841e3a60c383dcdbac449d01
+ARG ORCASLICER_VERSION=2.5.4
+ARG ORCASLICER_COMMIT=8028bffe8ad923113f06b99ecf15572f7214942eb0097b553d7608a9deaf0e73
 ARG GNOME_RUNTIME=50
 ARG GNOME_RUNTIME_COMMIT=8b37fd23bea4efe59d4919650f645271f52a9150247051617b37aa8136528a11
 RUN apt-get update --error-on=any -o Acquire::Retries=3 \
@@ -389,7 +389,7 @@ RUN set -eux; \
       > /usr/local/bin/orca-datadir; \
     chmod 755 /usr/local/bin/orca-slicer /usr/local/bin/orca-datadir
 
-ARG ORCASLICER_VERSION=2.5.3
+ARG ORCASLICER_VERSION=2.5.4
 ENV ORCASLICER_VERSION=${ORCASLICER_VERSION}
 
 # Ship the stock apt sources: the snapshot pin is for the build only (homelab#1981).
