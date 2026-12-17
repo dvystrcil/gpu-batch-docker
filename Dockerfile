@@ -55,12 +55,17 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 FROM ubuntu:26.04 AS ubuntu-snapshot
 ARG APT_SNAPSHOT
 ARG APT_SNAPSHOT_BASE
+# The upgrade reaches ubuntu:26.04's own packages. Without it, a snapshot bump
+# refreshes only what a stage installs by name: on 2026-12-16 every gpu-batch
+# image was on the current snapshot and still carried 52-55 fixable OS CVEs
+# (homelab#3053). Every stage below builds FROM this one.
 RUN --mount=type=bind,from=bootstrap-ca,source=/etc/ssl/certs/ca-certificates.crt,target=/run/bootstrap-ca.crt \
     cp /etc/apt/sources.list.d/ubuntu.sources /etc/apt/ubuntu.sources.orig \
  && sed -i -E "s|^URIs: .*|URIs: ${APT_SNAPSHOT_BASE}/${APT_SNAPSHOT}/|" /etc/apt/sources.list.d/ubuntu.sources \
  && test "$(grep -c '^URIs: ' /etc/apt/sources.list.d/ubuntu.sources)" -ge 1 \
  && ! grep -rsE '^ *(deb |URIs:).*(archive|security)\.ubuntu\.com' /etc/apt/sources.list /etc/apt/sources.list.d/ \
  && apt-get update --error-on=any -o Acquire::Retries=3 -o Acquire::https::CaInfo=/run/bootstrap-ca.crt \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -o Acquire::https::CaInfo=/run/bootstrap-ca.crt \
  && apt-get install -y --no-install-recommends -o Acquire::https::CaInfo=/run/bootstrap-ca.crt ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
