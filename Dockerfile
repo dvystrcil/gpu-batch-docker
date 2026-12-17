@@ -263,7 +263,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG PRUSASLICER_VERSION=2.9.8
 ARG PRUSASLICER_COMMIT=1e56c9157b538e72cbe2ba68ef8207deb7a37faef3c27a1d7bb760d4ff592bfa
 ARG GNOME_RUNTIME=50
-ARG GNOME_RUNTIME_COMMIT=8b37fd23bea4efe59d4919650f645271f52a9150247051617b37aa8136528a11
+ARG GNOME_RUNTIME_COMMIT=c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0
 RUN apt-get update --error-on=any -o Acquire::Retries=3 \
  && apt-get install -y --no-install-recommends flatpak ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -338,7 +338,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG ORCASLICER_VERSION=2.5.4
 ARG ORCASLICER_COMMIT=8028bffe8ad923113f06b99ecf15572f7214942eb0097b553d7608a9deaf0e73
 ARG GNOME_RUNTIME=50
-ARG GNOME_RUNTIME_COMMIT=8b37fd23bea4efe59d4919650f645271f52a9150247051617b37aa8136528a11
+ARG GNOME_RUNTIME_COMMIT=c82961acd1b26075a73bb98ccffcbee2f6d7ce52bbd0888bdf616b0b073e06a0
 RUN apt-get update --error-on=any -o Acquire::Retries=3 \
  && apt-get install -y --no-install-recommends flatpak ca-certificates \
  && rm -rf /var/lib/apt/lists/*
