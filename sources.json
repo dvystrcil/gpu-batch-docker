@@ -18,7 +18,13 @@
        "notes": "the AppImage's bundled libraries are conda-forge builds; each one's source is its conda-forge feedstock at the version in packages.txt"},
       {"name": "Fasteners workbench", "version": "V0.5.64-beta", "license": "LGPL-2.1",
        "pins": ["V0.5.64-beta", "85a21e2243433e38e8e59e1e29c3d607ea4e3729"],
-       "source": "https://github.com/shaise/FreeCAD_FastenersWB/archive/85a21e2243433e38e8e59e1e29c3d607ea4e3729.tar.gz"}
+       "source": "https://github.com/shaise/FreeCAD_FastenersWB/archive/85a21e2243433e38e8e59e1e29c3d607ea4e3729.tar.gz"},
+      {"name": "Pillow (replaces the AppImage's bundled copy, homelab#2544)", "version": "13.0.0", "license": "MIT-CMU (bundled libraries: /opt/freecad/usr/lib/python3.13/site-packages/pillow-13.0.0.dist-info/licenses)",
+       "pins": ["13.0.0", "5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582"],
+       "source": "https://files.pythonhosted.org/packages/source/p/pillow/pillow-13.0.0.tar.gz"},
+      {"name": "pip (replaces the AppImage's bundled copy, homelab#2544)", "version": "26.3.1", "license": "MIT",
+       "pins": ["26.3.1", "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"],
+       "source": "https://files.pythonhosted.org/packages/source/p/pip/pip-26.3.1.tar.gz"}
     ],
     "prusaslicer": [
       {"name": "PrusaSlicer (Flathub build)", "version": "2.9.8", "license": "AGPL-3.0-only",

@@ -30,6 +30,9 @@ dockerfile_arg() { sed -n "s/^ARG $1=//p" Dockerfile | head -n 1; }
 export EXPECT_ORCASLICER=${EXPECT_ORCASLICER:-$(dockerfile_arg ORCASLICER_VERSION)}
 export EXPECT_PRUSASLICER=${EXPECT_PRUSASLICER:-$(dockerfile_arg PRUSASLICER_VERSION)}
 [ -n "$EXPECT_ORCASLICER" ] && [ -n "$EXPECT_PRUSASLICER" ] || { echo "no slicer version ARG in the Dockerfile" >&2; exit 1; }
+# The pillow that replaces the FreeCAD AppImage's vulnerable copy (homelab#2544).
+export EXPECT_PILLOW=${EXPECT_PILLOW:-$(dockerfile_arg FREECAD_PILLOW_VERSION)}
+[ -n "$EXPECT_PILLOW" ] || { echo "no FREECAD_PILLOW_VERSION ARG in the Dockerfile" >&2; exit 1; }
 mapfile -t ALL < <(python3 -c 'import sys; sys.path.insert(0, "tests/compose"); from check import CASES; print("\n".join(CASES))')
 CASES_RUN=("$@")
 [ ${#CASES_RUN[@]} -gt 0 ] || CASES_RUN=("${ALL[@]}")

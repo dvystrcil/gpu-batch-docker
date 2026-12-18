@@ -59,7 +59,9 @@ def test_no_slicer_version_is_hardcoded_in_the_compose_harness():
     # each version from the Dockerfile ARG; nothing downstream may supply its own.
     harness = {f: (ROOT / f).read_text() for f in
                ("tests/compose/check.py", "tests/compose/compose.yaml", "bin/compose-test.sh")}
-    for arg, env in (("ORCASLICER_VERSION", "EXPECT_ORCASLICER"), ("PRUSASLICER_VERSION", "EXPECT_PRUSASLICER")):
+    # FREECAD_PILLOW_VERSION: the overlay that clears the AppImage's criticals (homelab#2544).
+    for arg, env in (("ORCASLICER_VERSION", "EXPECT_ORCASLICER"), ("PRUSASLICER_VERSION", "EXPECT_PRUSASLICER"),
+                     ("FREECAD_PILLOW_VERSION", "EXPECT_PILLOW")):
         version = re.search(rf"^ARG {arg}=(\S+)$", DOCKERFILE, re.M).group(1)
         for f, text in harness.items():
             assert version not in text, (f, arg)
@@ -79,7 +81,7 @@ def test_the_harness_imports_without_the_versions_but_refuses_to_assert():
     assert r.returncode == 0 and int(r.stdout) > 0, r.stderr
     r = subprocess.run([sys.executable, "-c", "import check, sys; sys.exit(check.run_assert('chain'))"],
                        cwd=compose, env=env, capture_output=True, text=True)
-    assert r.returncode == 1 and "EXPECT_PRUSASLICER, EXPECT_ORCASLICER unset" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 1 and "EXPECT_PRUSASLICER, EXPECT_ORCASLICER, EXPECT_PILLOW unset" in r.stdout, r.stdout + r.stderr
 
 
 def _stage(name: str) -> str:
