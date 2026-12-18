@@ -206,6 +206,35 @@ RUN set -eux; \
     chmod 755 /usr/local/bin/freecadcmd /usr/local/bin/freecad
 WORKDIR /
 
+# The AppImage's bundled Python carries 7 critical CVEs that no FreeCAD release
+# fixes yet (26.3 and FreeCAD main on 2026-12-18 still lock these versions):
+# pillow 12.3.0 (5), certifi 2026.6.17 vendored in pip 26.2.1 (1), and the Rust
+# zip crate inside py-rattler 0.25.0 (1). Replace pillow and pip with
+# sha256-pinned PyPI wheels, installed offline (--no-index). Remove py-rattler
+# and the conda solver plugin that uses it: headless FreeCAD never runs conda.
+# Drop this step when FreeCAD's pixi.lock moves past these versions
+# (homelab#2544, tests/test_freecad_bundled_cves.py).
+ARG FREECAD_PILLOW_VERSION=13.0.0
+ARG FREECAD_PILLOW_SHA256=5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582
+ARG FREECAD_PIP_VERSION=26.3.1
+ARG FREECAD_PIP_SHA256=5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
+RUN set -eux; \
+    pillow=pillow-${FREECAD_PILLOW_VERSION}-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl; \
+    pip=pip-${FREECAD_PIP_VERSION}-py3-none-any.whl; \
+    curl -fsSL -o "/tmp/$pillow" "https://files.pythonhosted.org/packages/cp313/p/pillow/$pillow"; \
+    curl -fsSL -o "/tmp/$pip" "https://files.pythonhosted.org/packages/py3/p/pip/$pip"; \
+    echo "${FREECAD_PILLOW_SHA256}  /tmp/$pillow" | sha256sum -c -; \
+    echo "${FREECAD_PIP_SHA256}  /tmp/$pip" | sha256sum -c -; \
+    /opt/freecad/usr/bin/python -m pip install --no-deps --no-index --no-cache-dir \
+      --disable-pip-version-check --root-user-action=ignore "/tmp/$pip" "/tmp/$pillow"; \
+    /opt/freecad/usr/bin/python -m pip uninstall -y --disable-pip-version-check \
+      --root-user-action=ignore py-rattler conda-rattler-solver; \
+    /opt/freecad/usr/bin/python -m pip check; \
+    test "$(/opt/freecad/usr/bin/python -c 'import PIL; print(PIL.__version__)')" = "${FREECAD_PILLOW_VERSION}"; \
+    ! /opt/freecad/usr/bin/python -c 'import rattler' 2>/dev/null; \
+    chmod -R go+rX /opt/freecad; \
+    rm "/tmp/$pillow" "/tmp/$pip"
+
 # Fasteners workbench, pinned by commit (git checks the hash); the same
 # version the laptop runs, so a model's FSScrew objects rebuild identically.
 ARG FASTENERS_REF=V0.5.64-beta

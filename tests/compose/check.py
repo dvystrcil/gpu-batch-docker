@@ -31,6 +31,8 @@ EXPECT_FREECAD = os.environ.get("EXPECT_FREECAD", "26.3.0")
 # this module too and never see them.
 EXPECT_PRUSASLICER = os.environ.get("EXPECT_PRUSASLICER")
 EXPECT_ORCASLICER = os.environ.get("EXPECT_ORCASLICER")
+# The pillow that replaces the AppImage's vulnerable bundled copy (homelab#2544).
+EXPECT_PILLOW = os.environ.get("EXPECT_PILLOW")
 
 # Per case: the mock's starting state, blender's extra env, what each tool
 # must end as, what blender's reason must contain, and the guard probes the
@@ -99,6 +101,10 @@ def check_output(c: Checker, tool: str):
         h = _json(d / "headless.json") or {}
         c.ok(h.get("freecad") == EXPECT_FREECAD, f"freecad: version {EXPECT_FREECAD}", str(h.get("freecad")))
         c.ok(h.get("gui_up") is False, "freecad: freecadcmd runs without a GUI", str(h.get("gui_up")))
+        # homelab#2544: FreeCAD's own Python imports the overlay, not the bundled copies.
+        c.ok(h.get("pillow") == EXPECT_PILLOW, f"freecad: FreeCAD's Python imports pillow {EXPECT_PILLOW}",
+             str(h.get("pillow")))
+        c.ok(h.get("rattler") is False, "freecad: py-rattler (vulnerable zip crate) is gone", str(h.get("rattler")))
         c.ok("/Mod/fasteners/" in str(h.get("fasteners")) and (h.get("screw_volume_mm3") or 0) > 10,
              "freecad: Fasteners (from the image's Mod dir) generated an M3x8 screw", str(h))
         g = _json(d / "gui.json") or {}
@@ -177,7 +183,8 @@ def check_tool(c: Checker, tool: str, want_state: str, want_reason: list[str]):
 
 def run_assert(case: str) -> int:
     missing = [k for k, v in (("EXPECT_PRUSASLICER", EXPECT_PRUSASLICER),
-                              ("EXPECT_ORCASLICER", EXPECT_ORCASLICER)) if not v]
+                              ("EXPECT_ORCASLICER", EXPECT_ORCASLICER),
+                              ("EXPECT_PILLOW", EXPECT_PILLOW)) if not v]
     if missing:
         print(f"COMPOSE-TEST-FAILED {case}: {', '.join(missing)} unset; run bin/compose-test.sh,"
               " which reads them from the Dockerfile")
