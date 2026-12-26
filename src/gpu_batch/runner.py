@@ -306,6 +306,27 @@ def run(spec_path: Path, guard, notifier, watch=lambda: None, deadline_s: float 
     return _UNREPORTED_EXIT.get(state, EXIT_FAILED)
 
 
+def _caller_token() -> str | None:
+    """The pod's ServiceAccount token for the receiver (homelab#2767), or None.
+
+    Read at each POST, not at start: the kubelet replaces the file before the
+    token expires, and a job outlives a 10-minute token. A token that cannot be
+    read does not stop the report. Whether to refuse a caller without one is
+    the receiver's decision, and a refusal is recorded as notify_error.
+    """
+    path = os.environ.get("GPU_BATCH_NOTIFY_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        token = Path(path).read_text().strip()
+        why = "the file is empty"
+    except (OSError, ValueError) as e:
+        token, why = "", type(e).__name__
+    if not token:
+        print(f"reporting without a caller token: {path}: {why}", file=sys.stderr, flush=True)
+    return token or None
+
+
 def http_notifier(url: str, attempts: int = 3):
     def send(status: dict) -> None:
         body = json.dumps(status).encode()
@@ -313,6 +334,9 @@ def http_notifier(url: str, attempts: int = 3):
         for i in range(attempts):
             try:
                 req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+                token = _caller_token()
+                if token:       # unredirected: never forwarded to another URL
+                    req.add_unredirected_header("Authorization", f"Bearer {token}")
                 with urllib.request.urlopen(req, timeout=15) as r:
                     if 200 <= r.status < 300:
                         return

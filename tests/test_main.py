@@ -19,6 +19,7 @@ class Fake:
     def __init__(self):
         self.printer_state = "standby"
         self.posts = []
+        self.auth = []
 
         fake = self
 
@@ -36,6 +37,7 @@ class Fake:
             def do_POST(self):
                 n = int(self.headers["Content-Length"])
                 fake.posts.append(json.loads(self.rfile.read(n)))
+                fake.auth.append(self.headers.get("Authorization"))
                 self.send_response(200)
                 self.end_headers()
 
@@ -50,6 +52,7 @@ def fake(monkeypatch):
     monkeypatch.setenv("MOONRAKER_URL", f.url)
     monkeypatch.setenv("GPU_BATCH_NOTIFY_URL", f.url + "/webhook/gpu-batch-complete")
     monkeypatch.setenv("GPU_BATCH_DEADLINE_S", "600")
+    monkeypatch.delenv("GPU_BATCH_NOTIFY_TOKEN_FILE", raising=False)
     yield f
     f.srv.shutdown()
 
@@ -96,3 +99,49 @@ def test_unreachable_notifier_fails_the_job(fake, tmp_path, monkeypatch):
     assert runner.main([str(d / "spec.json")]) == runner.EXIT_UNREPORTED_SUCCESS
     st = json.loads((d / "status.json").read_text())
     assert st["state"] == "succeeded" and st["notified"] is False
+
+
+# ------------------------------------------- who is calling (homelab#2767)
+#
+# The Job mounts a short-lived ServiceAccount token for the receiver's
+# audience. The runner sends it as a Bearer token, so n8n can check the caller.
+
+def test_the_result_carries_the_callers_token(fake, tmp_path, monkeypatch):
+    tok = tmp_path / "token"
+    tok.write_text("first\n")
+    monkeypatch.setenv("GPU_BATCH_NOTIFY_TOKEN_FILE", str(tok))
+    # The kubelet replaces the file while the job runs; a token read at start
+    # would be expired by the time a long job reports.
+    d = job(tmp_path, f"open({str(tok)!r}, 'w').write('rotated\\n'); import sys; open(sys.argv[1], 'w').write('x')")
+    assert runner.main([str(d / "spec.json")]) == runner.EXIT_OK
+    assert fake.auth == ["Bearer rotated"]
+
+
+def test_no_token_file_configured_sends_no_authorization(fake, tmp_path):
+    d = job(tmp_path, "import sys; open(sys.argv[1], 'w').write('x')")
+    assert runner.main([str(d / "spec.json")]) == runner.EXIT_OK
+    assert fake.auth == [None]
+
+
+@pytest.mark.parametrize("content", [None, "", " \n"])
+def test_an_unusable_token_still_reports_and_says_so(fake, tmp_path, monkeypatch, capsys, content):
+    # Whether a caller without a token is refused is the receiver's decision.
+    tok = tmp_path / "token"
+    if content is not None:
+        tok.write_text(content)
+    monkeypatch.setenv("GPU_BATCH_NOTIFY_TOKEN_FILE", str(tok))
+    d = job(tmp_path, "import sys; open(sys.argv[1], 'w').write('x')")
+    assert runner.main([str(d / "spec.json")]) == runner.EXIT_OK
+    assert fake.auth == [None] and len(fake.posts) == 1
+    assert "without a caller token" in capsys.readouterr().err
+
+
+def test_the_token_is_never_printed_or_recorded(fake, tmp_path, monkeypatch, capsys):
+    tok = tmp_path / "token"
+    tok.write_text("s3cr3t-token")
+    monkeypatch.setenv("GPU_BATCH_NOTIFY_TOKEN_FILE", str(tok))
+    d = job(tmp_path, "import sys; open(sys.argv[1], 'w').write('x')")
+    runner.main([str(d / "spec.json")])
+    assert fake.auth == ["Bearer s3cr3t-token"]
+    seen = capsys.readouterr()
+    assert "s3cr3t-token" not in seen.out + seen.err + (d / "status.json").read_text()
