@@ -47,7 +47,8 @@ shouldn't.
 
 The homelab itself runs a fourth route: Kubernetes Jobs, an NFS work share and n8n chains that post results to GitHub.
 That one is documented in `dvystrcil/gpu-batch` and `homelab/architecture/gpu-batch-lane.md`. It assumes this
-homelab and isn't meant to be copied as-is.
+homelab and isn't meant to be copied as-is. The n8n chains are published as a reference in
+[`examples/n8n`](../examples/n8n/README.md).
 
 ### 1. Native install
 
@@ -189,7 +190,8 @@ Found by reading the code on 2026-11-14. These keep an outsider from following t
    Users need to drop in their own, and this page should say where.
 6. **The cluster route depends on homelab-only pieces**: Harbor, NFS, n8n, the submit script in `homelab/bin`,
    and a policy that admits only `harbor.sirddail.net/ai/gpu-batch-*` images. That's fine to keep private. It should be
-   described as optional, not required.
+   described as optional, not required. The n8n workflows are published, scrubbed, in
+   [`examples/n8n`](../examples/n8n/README.md).
 
 ## Publishing the images: licences and sources
 
@@ -254,4 +256,4 @@ or the two drift apart. On 2026-11-14 the laptop was already on OrcaSlicer 2.5.1
 | `dvystrcil/gpu-batch-docker` (this one) | yes | the images, the runner, the compose harness |
 | `dvystrcil/gpu-batch` | yes | Kubernetes Job templates (the cluster route) |
 | `dvystrcil/vt350` → `platform/` | yes | the generic FreeCAD/Blender/slicer scripts the jobs run (see gap 4) |
-| `dvystrcil/homelab` → `bin/gpu-batch-submit.py`, `architecture/gpu-batch-lane.md` | yes | the submit CLI and the design doc for the cluster route |
+| `dvystrcil/homelab` → `bin/gpu-batch-submit.py`, `architecture/gpu-batch-lane.md` | no | the submit CLI and the design doc for the cluster route |

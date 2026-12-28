@@ -1,0 +1,655 @@
+{
+  "name": "GPU Batch Chain — vt350-refresh",
+  "nodes": [
+    {
+      "name": "Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gpu-batch-chain-vt350-refresh",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_HTTPHEADERAUTH_CREDENTIAL_ID",
+          "name": "httpHeaderAuth credential"
+        }
+      },
+      "webhookId": "9c0e9fee-d9ab-497a-89fc-2bc608b5a434"
+    },
+    {
+      "name": "Validate Chain Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Validate Chain Request\": vt350-refresh = derive_stls -> sweep -> print_area (a private issue AC5).\n// vt350 refresh.py's model-reading steps, all on freecad-sweep (max-01), all\n// read-only on the models (AC9). The laptop keeps the repo-writing steps.\n// Body (bin/gpu-batch-submit.py chain vt350-refresh): chain_id, token (minted\n// per run), notify (YOUR_GITHUB_OWNER/<repo>#<n> or absent), deadlines {derive, sweep, area} (s).\n// The submitter has already written <work>/<chain_id>-derive/, -sweep/ and -area/.\nconst body = $('Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)').first().json.body || {};\nconst STEPS = ['derive', 'sweep', 'area'];\nconst DEFAULTS = { derive: 3600, sweep: 3600, area: 600 };\nconst CHAIN = /^[a-z0-9]([-a-z0-9]{0,54}[a-z0-9])?$/;   // + \"-derive\" fits a 63-char label\nconst TARGET = /^YOUR_GITHUB_OWNER\\/[A-Za-z0-9_.-]+#[0-9]+$/;\nconst ALLOWED = ['chain_id', 'token', 'notify', 'deadlines'];\nconst errors = [];\nfor (const k of Object.keys(body)) if (!ALLOWED.includes(k)) errors.push(`unknown field ${JSON.stringify(k)}`);\nif (typeof body.chain_id !== 'string' || !CHAIN.test(body.chain_id)) errors.push('chain_id is not a DNS label of at most 56 characters');\nif (typeof body.token !== 'string' || body.token.split('.').length !== 3) errors.push('token missing or not a JWT');\nif (body.notify != null && !(typeof body.notify === 'string' && TARGET.test(body.notify))) errors.push('notify must be YOUR_GITHUB_OWNER/<repo>#<n>');\nconst deadlines = {};\nconst asked = body.deadlines == null ? {} : body.deadlines;\nif (typeof asked !== 'object' || Array.isArray(asked)) errors.push('deadlines must be an object');\nelse {\n  for (const k of Object.keys(asked)) if (!STEPS.includes(k)) errors.push(`deadlines.${k}: no such step`);\n  for (const s of STEPS) {\n    const d = asked[s] == null ? DEFAULTS[s] : asked[s];\n    if (!Number.isInteger(d) || d < 300 || d > 14400) errors.push(`deadlines.${s} must be an integer from 300 to 14400`);\n    deadlines[s] = d;\n  }\n}\nif (errors.length) return [{ json: { error: errors.join('; ') } }];\nreturn [{ json: { chain: 'vt350-refresh', chain_id: body.chain_id, notify: body.notify || null, deadlines, steps: STEPS } }];\n"
+      }
+    },
+    {
+      "name": "Request OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "request-ok",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Respond 400 (bad request)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        660,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Respond 202 (chain started)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ chain: $json.chain, chain_id: $json.chain_id, steps: $json.steps, notify: $json.notify, execution_id: $execution.id, workflow_id: $workflow.id }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "name": "Derive Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Derive Step Input\": the shared step loop's input for step \"derive\".\n// The template is fixed here, not taken from the request.\nconst r = $('Validate Chain Request').first().json;\nreturn [{ json: {\n  token: $('Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)').first().json.body.token,\n  // The step POSTs its result here (a private issue).\n  resumeUrl: $execution.resumeUrl,\n  chain: r.chain_id, step: 'derive', jobName: `${r.chain_id}-derive`, cronJob: 'freecad-sweep', deadlineS: r.deadlines.derive,\n} }];\n"
+      }
+    },
+    {
+      "name": "Start derive",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_SUB_GPU_BATCH_STEP",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "name": "Derive OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "derive-ok",
+              "leftValue": "={{ $('Step: derive').first().json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Sweep Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Sweep Step Input\": the shared step loop's input for step \"sweep\".\n// The template is fixed here, not taken from the request.\nconst r = $('Validate Chain Request').first().json;\nreturn [{ json: {\n  token: $('Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)').first().json.body.token,\n  // The step POSTs its result here (a private issue).\n  resumeUrl: $execution.resumeUrl,\n  chain: r.chain_id, step: 'sweep', jobName: `${r.chain_id}-sweep`, cronJob: 'freecad-sweep', deadlineS: r.deadlines.sweep,\n} }];\n"
+      }
+    },
+    {
+      "name": "Start sweep",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_SUB_GPU_BATCH_STEP",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "name": "Sweep OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "sweep-ok",
+              "leftValue": "={{ $('Step: sweep').first().json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Area Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Area Step Input\": the shared step loop's input for step \"area\".\n// The template is fixed here, not taken from the request.\nconst r = $('Validate Chain Request').first().json;\nreturn [{ json: {\n  token: $('Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)').first().json.body.token,\n  // The step POSTs its result here (a private issue).\n  resumeUrl: $execution.resumeUrl,\n  chain: r.chain_id, step: 'area', jobName: `${r.chain_id}-area`, cronJob: 'freecad-sweep', deadlineS: r.deadlines.area,\n} }];\n"
+      }
+    },
+    {
+      "name": "Start area",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2420,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_SUB_GPU_BATCH_STEP",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Build Report\": ONE report per chain run, through the completion\n// receiver (GPU Batch — Completion), which comments on the notify target.\n// Success: the area step's status (print-area.svg + refresh-summary.json),\n// with the summary line as the reason: the area job's summary step prints\n// `REFRESH-SUMMARY <json>` as its last log line, and the runner's log tail\n// carries it here. A success WITHOUT that line is reported as failed: the\n// report exists to say what the refresh found. Failure: the first failed\n// step's status, with its log tail. Step specs carry notify: null.\nconst r = $('Validate Chain Request').first().json;\nconst PREFIX = 'REFRESH-SUMMARY ';\nconst results = [];\nfor (const n of ['Step: derive', 'Step: sweep', 'Step: area']) if ($(n).isExecuted) results.push($(n).first().json);\nconst failed = results.find((x) => x.ok !== true);\nconst pick = failed || results[results.length - 1];\nlet status = pick.status || { state: 'failed', reason: pick.reason || 'no result', outputs: [], log_tail: '' };\nlet reason = status.reason || pick.reason || '';\nlet summary = null;\nlet ok = !failed;\nif (ok) {\n  for (const l of String(status.log_tail || '').split('\\n').filter((x) => x.startsWith(PREFIX)).reverse()) {\n    try { summary = JSON.parse(l.slice(PREFIX.length)); break; } catch (e) { /* the next one up */ }\n  }\n  if (summary && typeof summary.text === 'string') reason = summary.text;\n  else {\n    ok = false;\n    summary = null;\n    reason = `the job succeeded but its log tail has no REFRESH-SUMMARY line (${reason})`;\n    status = { ...status, state: 'failed' };\n  }\n}\nconst report = {\n  ...status,\n  id: pick.jobName,\n  notify: r.notify ? { github: r.notify } : null,\n  reason: ok ? `chain ${r.chain} \\`${r.chain_id}\\`: ${reason}` : `chain ${r.chain} \\`${r.chain_id}\\`, step ${pick.step}: ${reason}`,\n  summary,\n  chain: { name: r.chain, id: r.chain_id, steps: results.map((x) => ({ step: x.step, job: x.jobName, ok: x.ok === true, reason: x.reason })) },\n};\nreturn [{ json: { chain_id: r.chain_id, ok, report } }];\n"
+      }
+    },
+    {
+      "name": "Post Report",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_GPU_BATCH_COMPLETION",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "name": "Check Delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Check Delivery\": GPU Batch — Completion, called as a sub-workflow\n// (a private issue), answers { id, state, comment_url } once the comment exists, or\n// { refused } for a report it refused. Only an answer about THIS report counts:\n// an empty one, or a notify target with no comment URL, means nobody was told.\n// Then fail the execution so it shows as an error (saveDataErrorExecution: all).\nconst b = $('Build Report').first().json;\nconst resp = $input.first().json || {};\nconst fail = (why) => { throw new Error(`chain ${b.chain_id}: ${why} (${JSON.stringify(resp).slice(0, 300)})`); };\nif (resp.refused) fail('the completion workflow refused the report');\nif (resp.id !== b.report.id) fail('no delivery result for this report');\nif (b.report.notify && !resp.comment_url) fail('the completion workflow posted no comment');\nreturn [{ json: { chain_id: b.chain_id, ok: b.ok, comment_url: resp.comment_url || null } }];\n"
+      }
+    },
+    {
+      "name": "Wait: derive",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        500
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Derive Step Input').first().json.deadlineS + 9000 }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "6fdffa9e-6b5e-44d4-8a49-3b7921a7ecf8"
+    },
+    {
+      "name": "Step: derive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1210,
+        700
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step: derive\": the derive step's result, as the step sub-workflow\n// POSTed it to this execution's resume URL (a private issue). The Wait before\n// this node resumes on that POST, or on its time limit: then nothing came back\n// and the step is reported as failed, so the chain still ends with ONE report.\nconst want = $('Derive Step Input').first().json;\nconst w = $input.first().json;\nconst b = w && w.body;\nif (b && typeof b === 'object' && b.jobName === want.jobName && b.step === want.step && typeof b.ok === 'boolean') {\n  return [{ json: b }];\n}\nconst limitS = want.deadlineS + 9000;\nconst reason = b === undefined\n  ? `no result from the step within ${limitS} s: the step sub-workflow stopped without reporting back (a private issue)`\n  : `the step reported back something that is not ${want.jobName}'s result`;\nreturn [{ json: { chain: want.chain, step: want.step, jobName: want.jobName, cronJob: want.cronJob, ok: false, reason, k8s: null,\n  status: { id: want.jobName, state: 'failed', reason, log_tail: '', outputs: [], guard: null, notify: null } } }];\n"
+      }
+    },
+    {
+      "name": "Wait: sweep",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        500
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Sweep Step Input').first().json.deadlineS + 9000 }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "54c42e19-45be-46f2-834f-e3852235780b"
+    },
+    {
+      "name": "Step: sweep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1870,
+        700
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step: sweep\": the sweep step's result, as the step sub-workflow\n// POSTed it to this execution's resume URL (a private issue). The Wait before\n// this node resumes on that POST, or on its time limit: then nothing came back\n// and the step is reported as failed, so the chain still ends with ONE report.\nconst want = $('Sweep Step Input').first().json;\nconst w = $input.first().json;\nconst b = w && w.body;\nif (b && typeof b === 'object' && b.jobName === want.jobName && b.step === want.step && typeof b.ok === 'boolean') {\n  return [{ json: b }];\n}\nconst limitS = want.deadlineS + 9000;\nconst reason = b === undefined\n  ? `no result from the step within ${limitS} s: the step sub-workflow stopped without reporting back (a private issue)`\n  : `the step reported back something that is not ${want.jobName}'s result`;\nreturn [{ json: { chain: want.chain, step: want.step, jobName: want.jobName, cronJob: want.cronJob, ok: false, reason, k8s: null,\n  status: { id: want.jobName, state: 'failed', reason, log_tail: '', outputs: [], guard: null, notify: null } } }];\n"
+      }
+    },
+    {
+      "name": "Wait: area",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        500
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Area Step Input').first().json.deadlineS + 9000 }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "ec89e65b-5371-4be4-887b-614a7a9eba87"
+    },
+    {
+      "name": "Step: area",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2530,
+        700
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step: area\": the area step's result, as the step sub-workflow\n// POSTed it to this execution's resume URL (a private issue). The Wait before\n// this node resumes on that POST, or on its time limit: then nothing came back\n// and the step is reported as failed, so the chain still ends with ONE report.\nconst want = $('Area Step Input').first().json;\nconst w = $input.first().json;\nconst b = w && w.body;\nif (b && typeof b === 'object' && b.jobName === want.jobName && b.step === want.step && typeof b.ok === 'boolean') {\n  return [{ json: b }];\n}\nconst limitS = want.deadlineS + 9000;\nconst reason = b === undefined\n  ? `no result from the step within ${limitS} s: the step sub-workflow stopped without reporting back (a private issue)`\n  : `the step reported back something that is not ${want.jobName}'s result`;\nreturn [{ json: { chain: want.chain, step: want.step, jobName: want.jobName, cronJob: want.cronJob, ok: false, reason, k8s: null,\n  status: { id: want.jobName, state: 'failed', reason, log_tail: '', outputs: [], guard: null, notify: null } } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook (POST /webhook/gpu-batch-chain-vt350-refresh)": {
+      "main": [
+        [
+          {
+            "node": "Validate Chain Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Chain Request": {
+      "main": [
+        [
+          {
+            "node": "Request OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request OK?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 (chain started)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 (bad request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 (chain started)": {
+      "main": [
+        [
+          {
+            "node": "Derive Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Derive Step Input": {
+      "main": [
+        [
+          {
+            "node": "Start derive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Derive OK?": {
+      "main": [
+        [
+          {
+            "node": "Sweep Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep Step Input": {
+      "main": [
+        [
+          {
+            "node": "Start sweep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep OK?": {
+      "main": [
+        [
+          {
+            "node": "Area Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Area Step Input": {
+      "main": [
+        [
+          {
+            "node": "Start area",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Post Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Report": {
+      "main": [
+        [
+          {
+            "node": "Check Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start derive": {
+      "main": [
+        [
+          {
+            "node": "Wait: derive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: derive": {
+      "main": [
+        [
+          {
+            "node": "Step: derive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step: derive": {
+      "main": [
+        [
+          {
+            "node": "Derive OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start sweep": {
+      "main": [
+        [
+          {
+            "node": "Wait: sweep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: sweep": {
+      "main": [
+        [
+          {
+            "node": "Step: sweep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step: sweep": {
+      "main": [
+        [
+          {
+            "node": "Sweep OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start area": {
+      "main": [
+        [
+          {
+            "node": "Wait: area",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: area": {
+      "main": [
+        [
+          {
+            "node": "Step: area",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step: area": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}
