@@ -1,0 +1,462 @@
+{
+  "name": "SUB: GPU Batch Step",
+  "nodes": [
+    {
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Validate Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Validate Step Input\": one step of a GPU batch chain (a private issue AC5).\n// Input (from the chain): token, resumeUrl, chain, step, jobName, cronJob, deadlineS.\n// The token is NOT copied into this node's output: the k8s nodes read it from\n// the trigger, so it sits in one place in the execution data.\n// resumeUrl is the parent's $execution.resumeUrl: the step POSTs its result\n// there (a private issue), so the parent never parks on this sub-execution.\n// Like the token it carries a secret (the resume token), so it is not copied\n// into this node's output either.\nconst s = $input.first().json;\nconst JOB = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;\n// The templates a chain may start. The VAP and RBAC bound what a Job can do;\n// this bounds which templates a chain step names.\nconst TEMPLATES = ['freecad-sweep', 'blender-render'];\nconst RESUME = /^https?:\\/\\/[^/]+\\/webhook-waiting\\/[0-9]+(\\?[^\\s]*)?$/;\nconst POLL_S = 90;          // the Wait node's interval\nconst errors = [];\nif (typeof s.token !== 'string' || s.token.split('.').length !== 3) errors.push('token missing or not a JWT');\nif (typeof s.resumeUrl !== 'string' || !RESUME.test(s.resumeUrl)) errors.push('resumeUrl is not an n8n webhook-waiting URL');\nif (typeof s.jobName !== 'string' || !JOB.test(s.jobName)) errors.push('jobName is not a DNS-1123 label (max 63)');\nif (!TEMPLATES.includes(s.cronJob)) errors.push(`cronJob ${JSON.stringify(s.cronJob)} is not a step template`);\nconst d = s.deadlineS;\nif (!Number.isInteger(d) || d < 300 || d > 14400) errors.push('deadlineS must be an integer from 300 to 14400');\nconst out = {\n  chain: String(s.chain || ''), step: String(s.step || ''), jobName: String(s.jobName || ''), cronJob: s.cronJob, deadlineS: d,\n  // The job dir is the job name: the submitter wrote <work>/<jobName>/spec.json.\n  specPath: `/work/${s.jobName}/spec.json`,\n  // activeDeadlineSeconds makes the Job terminal by itself; this cap is the\n  // backstop if it somehow never does.\n  maxPolls: Math.ceil(d / POLL_S) + 4,\n};\nif (errors.length) out.inputError = errors.join('; ');\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "name": "Input OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "input-ok",
+              "leftValue": "={{ $json.inputError }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Create Job",
+      "type": "CUSTOM.kubernetesBatch",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "operation": "createJobFromCronJob",
+        "token": "={{ $('Start').first().json.token }}",
+        "namespace": "gpu-batch",
+        "cronJobName": "={{ $json.cronJob }}",
+        "jobName": "={{ $json.jobName }}",
+        "args": "={{ JSON.stringify([$json.specPath]) }}",
+        "env": "={{ JSON.stringify({ GPU_BATCH_DEADLINE_S: String($json.deadlineS) }) }}",
+        "labels": "={{ JSON.stringify({ 'gpu-batch.homelab/job-id': $json.jobName, 'gpu-batch.homelab/chain': $json.chain }) }}",
+        "annotations": "={{ JSON.stringify({ 'gpu-batch.homelab/template': $json.cronJob, 'gpu-batch.homelab/chain-step': $json.step }) }}",
+        "activeDeadlineSeconds": "={{ $json.deadlineS }}",
+        "suspend": false
+      },
+      "credentials": {
+        "kubernetesTokenApi": {
+          "id": "REPLACE_WITH_KUBERNETESTOKENAPI_CREDENTIAL_ID",
+          "name": "kubernetesTokenApi credential"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "created",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -200
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 90,
+        "unit": "seconds"
+      }
+    },
+    {
+      "name": "Get Job Status",
+      "type": "CUSTOM.kubernetesBatch",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        -200
+      ],
+      "parameters": {
+        "operation": "getJobStatus",
+        "token": "={{ $('Start').first().json.token }}",
+        "namespace": "gpu-batch",
+        "jobName": "={{ $('Validate Step Input').first().json.jobName }}"
+      },
+      "credentials": {
+        "kubernetesTokenApi": {
+          "id": "REPLACE_WITH_KUBERNETESTOKENAPI_CREDENTIAL_ID",
+          "name": "kubernetesTokenApi credential"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Decide\": after each status check, wait again, read the log, or stop.\nconst k8s = $input.first().json;\nconst v = $('Validate Step Input').first().json;\nconst poll = $runIndex + 1;\n// The backstop covers the Job's own deadline as created: deadlineS is the run\n// limit, and the Job's adds the template's wait bound in Pending (gpu-batch#52).\n// A node image that does not return it leaves the run-limit cap.\nconst jobDeadline = $('Create Job').first().json.activeDeadlineSeconds;\nconst maxPolls = Number.isInteger(jobDeadline) && jobDeadline > 0\n  ? Math.max(v.maxPolls, Math.ceil(jobDeadline / 90) + 4) : v.maxPolls;\nlet next;\nif (k8s.error) next = 'done';                                   // status unreadable (after retries)\nelse if (k8s.terminal === true) next = k8s.state === 'vanished' ? 'done' : 'read';\nelse if (poll >= maxPolls) next = 'done';                       // backstop\nelse next = 'wait';\nreturn [{ json: { next, poll, k8s } }];\n"
+      }
+    },
+    {
+      "name": "Keep Waiting?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "keep-waiting",
+              "leftValue": "={{ $json.next }}",
+              "rightValue": "wait",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Read Log?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "read-log",
+              "leftValue": "={{ $json.next }}",
+              "rightValue": "read",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Get Job Log Tail",
+      "type": "CUSTOM.kubernetesBatch",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        -200
+      ],
+      "parameters": {
+        "operation": "getJobLogTail",
+        "token": "={{ $('Start').first().json.token }}",
+        "namespace": "gpu-batch",
+        "jobName": "={{ $('Validate Step Input').first().json.jobName }}",
+        "tailLines": 20,
+        "limitBytes": 65536
+      },
+      "credentials": {
+        "kubernetesTokenApi": {
+          "id": "REPLACE_WITH_KUBERNETESTOKENAPI_CREDENTIAL_ID",
+          "name": "kubernetesTokenApi credential"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Step Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step Result\": the step's outcome, from the runner's own status.\n// The runner exits 0 once its report is DELIVERED (a private issue), so a Complete\n// Job says nothing about the step. Its last stdout line is\n// \"GPU-BATCH-STATUS <status.json>\" (gpu-batch-docker#15): that decides.\nconst v = $('Validate Step Input').first().json;\nconst PREFIX = 'GPU-BATCH-STATUS ';\nconst TAIL = 4000;\nconst base = { chain: v.chain, step: v.step, jobName: v.jobName, cronJob: v.cronJob };\nconst fail = (reason, log_tail = '', k8s = null) => [{ json: { ...base, ok: false, reason, k8s,\n  status: { id: v.jobName, state: 'failed', reason, log_tail: String(log_tail).slice(-TAIL), outputs: [], guard: null, notify: null } } }];\n\nif (v.inputError) return fail(`bad step input: ${v.inputError}`);\nconst created = $('Create Job').first().json;\nif (created.error) return fail(`could not create the Job from ${v.cronJob}: ${created.error}`);\nconst d = $('Decide').last().json;\nconst k = d.k8s || {};\nif (k.error) return fail(`could not read the Job's status: ${k.error}`);\nif (k.state === 'vanished') return fail('the Job vanished (404) before the chain read its result: deleted, or removed by its TTL', '', k);\nif (k.terminal !== true) return fail(`gave up after ${d.poll} status checks; the Job is still ${k.state}`, '', k);\n\nconst log = $('Get Job Log Tail').first().json;\nconst text = log.error ? `(log unreadable: ${log.error})` : String(log.log || '');\nlet status = null;\nconst line = text.split('\\n').filter((l) => l.startsWith(PREFIX)).pop();\nif (line) {\n  try { status = JSON.parse(line.slice(PREFIX.length)); } catch (e) { status = null; }\n}\nif (!status || typeof status !== 'object' || status.id !== v.jobName) {\n  const why = k.state === 'failed' ? `the Job failed (${k.reason || '?'}: ${k.message || ''})` : 'the Job completed';\n  return fail(`${why}, and its pod log has no GPU-BATCH-STATUS line for ${v.jobName}`, text, k);\n}\nreturn [{ json: { ...base, ok: status.state === 'succeeded', reason: String(status.reason || ''), k8s: k, status } }];\n"
+      }
+    },
+    {
+      "name": "Report To Parent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Start').first().json.resumeUrl.replace(/^https?:\\/\\/[^/]+/, 'http://n8n.internal.example') }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Validate Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Step Input": {
+      "main": [
+        [
+          {
+            "node": "Input OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input OK?": {
+      "main": [
+        [
+          {
+            "node": "Create Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Job": {
+      "main": [
+        [
+          {
+            "node": "Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Created?": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Get Job Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Job Status": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Keep Waiting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Waiting?": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Log?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Log?": {
+      "main": [
+        [
+          {
+            "node": "Get Job Log Tail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Job Log Tail": {
+      "main": [
+        [
+          {
+            "node": "Step Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step Result": {
+      "main": [
+        [
+          {
+            "node": "Report To Parent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}

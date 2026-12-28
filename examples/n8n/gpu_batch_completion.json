@@ -1,0 +1,628 @@
+{
+  "name": "GPU Batch — Completion",
+  "nodes": [
+    {
+      "name": "Webhook (POST /webhook/gpu-batch-complete)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gpu-batch-complete",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "webhookId": "baba8b5e-abd9-4277-84fd-7c2764069e98"
+    },
+    {
+      "name": "Build Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Build Comment\": validate the runner's status POST, build the comment.\n// Two entries: the webhook (Jobs, watchdog, canary) and a sub-workflow call from\n// a chain, whose input item is { report } (a private issue). Which node ran decides,\n// so a POST body cannot pose as the other one.\nconst hook = $('Webhook (POST /webhook/gpu-batch-complete)');\nconst body = (hook.isExecuted ? hook.first().json.body : $('Called By Chain (sub-workflow)').first().json.report) || {};\nconst STATES = { succeeded: '✅', failed: '❌', refused: '⛔', aborted: '⚠️' };\nconst TARGET = /^YOUR_GITHUB_OWNER\\/([A-Za-z0-9_.-]+)#([0-9]+)$/;\nconst ID = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;\nconst LAPTOP_ROOT = '/mnt/nfs/gpu-batch';\n\nconst errors = [];\nif (typeof body.id !== 'string' || !ID.test(body.id)) errors.push('id missing or not a job id');\n// `pending` is the one interim state (gpu-batch#33): the watchdog's \"not\n// scheduled yet\" notice. It is not a failure and ends nothing.\nconst PENDING = body.state === 'pending';\nif (!PENDING && !(body.state in STATES)) errors.push(`state ${JSON.stringify(body.state)} is not a final state`);\nif (PENDING && body.waited_min != null && !(Number.isInteger(body.waited_min) && body.waited_min >= 0)) {\n  errors.push('waited_min must be a non-negative integer');\n}\nconst target = body.notify && body.notify.github;\nlet repo = null, issue = null;\nif (target != null) {\n  const m = typeof target === 'string' && target.match(TARGET);\n  if (!m) errors.push(`notify.github ${JSON.stringify(target)} must be YOUR_GITHUB_OWNER/<repo>#<n>`);\n  else { repo = m[1]; issue = Number(m[2]); }\n}\n// An optional note {title, text} (a chain's extra, e.g. vt350-render's colour\n// audit, vt350#91) is shown in a collapsed block.\nconst note = body.note;\nif (note != null && !(typeof note === 'object' && !Array.isArray(note) && typeof note.title === 'string' && typeof note.text === 'string')) {\n  errors.push('note must be {title, text} strings');\n}\n// issue_state (a private issue): set the target issue open or closed before any\n// comment. The lane canary keeps its report issue (gpu-batch#65) closed while\n// the lane is healthy and open while it is broken. quiet: true posts no\n// comment: the state change is the whole notice (a canary pass says nothing).\nconst ISSUE_STATES = { open: 'reopened', closed: 'completed' };\nif (body.issue_state != null) {\n  if (!Object.hasOwn(ISSUE_STATES, body.issue_state)) errors.push(`issue_state ${JSON.stringify(body.issue_state)} must be open or closed`);\n  if (PENDING) errors.push('a pending notice cannot set the issue state');\n  if (target == null) errors.push('issue_state needs a notify.github target');\n}\nif (body.quiet != null && body.quiet !== true) errors.push('quiet must be true when given');\nif (body.quiet === true && body.issue_state == null) errors.push('quiet needs issue_state: a quiet notice with nothing to set does nothing');\nif (errors.length) return [{ json: { error: errors.join('; '), post: false } }];\n// Only present when asked for, so every other notice's output is unchanged.\nconst effects = {};\nif (body.issue_state != null) {\n  effects.setState = true;\n  effects.issueState = { state: body.issue_state, state_reason: ISSUE_STATES[body.issue_state] };\n}\nif (body.quiet === true) effects.quiet = true;\n\n// Text from the job (reason, log tail) is untrusted: keep it out of markdown\n// that could ping people or break the fence.\nconst inline = (s) => '`' + String(s == null ? '' : s).replace(/`/g, \"'\").replace(/\\s+/g, ' ').slice(0, 500) + '`';\nconst fenced = (s) => String(s || '').replace(/```/g, \"'''\").slice(-4000);\nconst dir = `${LAPTOP_ROOT}/${body.id}`;\n\nif (PENDING) {\n  const after = body.waited_min != null ? ` after ${body.waited_min} min` : '';\n  const p = [`### ⏳ GPU batch \\`${body.id}\\`: not scheduled yet${after}`, '', inline(body.reason), '',\n    'This is **not** a failure. The Job is still queued and will run if room appears; nothing was cancelled. ' +\n    'If it runs, its normal result comment follows here. If it never does, one final \"failed: never scheduled\" follows.'];\n  if (note) {\n    p.push('', `<details><summary>${inline(note.title)}</summary>`, '', '```', String(note.text).replace(/```/g, \"'''\").slice(0, 3000), '```', '', '</details>');\n  }\n  p.push('', `Job dir: ${inline(dir)}. Image ${inline(body.image)}.`,\n    '', `<sub>posted by n8n \\`GPU Batch — Completion\\` (a private issue, gpu-batch#33)</sub>`);\n  return [{ json: { post: repo !== null, repo, issue, commentBody: p.join('\\n'), id: body.id, state: body.state, ...effects } }];\n}\n\nconst lines = [`### ${STATES[body.state]} GPU batch \\`${body.id}\\`: ${body.state}`, '', inline(body.reason)];\nif (body.guard) lines.push('', `Print guard: ${inline(body.guard)}`);\nconst outs = Array.isArray(body.outputs) ? body.outputs.slice(0, 50) : [];\nif (body.state === 'succeeded') {\n  lines.push('', '| Output | Size | sha256 |', '|---|---|---|');\n  for (const o of outs) {\n    const dims = o.width ? ` ${o.width}×${o.height}` : '';\n    lines.push(`| ${inline(dir + '/' + o.path)} | ${o.bytes} B${dims} | ${inline(String(o.sha256 || '').slice(0, 12))} |`);\n  }\n}\nif (note) {\n  lines.push('', `<details><summary>${inline(note.title)}</summary>`, '', '```', String(note.text).replace(/```/g, \"'''\").slice(0, 3000), '```', '', '</details>');\n}\nif (body.state !== 'succeeded' && body.log_tail) {\n  lines.push('', '<details><summary>log tail</summary>', '', '```', fenced(body.log_tail), '```', '', '</details>');\n}\n// A runner or watchdog notice is about one job and names its image. One with\n// no image (the lane canary's, covering two jobs: a private issue) has no\n// single job dir; its kept dirs are in the log tail.\nif (body.image) {\n  lines.push('', `Job dir: ${inline(dir)} (\\`status.json\\` there is the record). ` +\n    `Node ${inline(body.node)}, image ${inline(body.image)}.`);\n} else if (body.node) {\n  lines.push('', `Node ${inline(body.node)}.`);\n}\nlines.push('', `<sub>posted by n8n \\`GPU Batch — Completion\\` (a private issue)</sub>`);\n\nreturn [{ json: { post: repo !== null, repo, issue, commentBody: lines.join('\\n'), id: body.id, state: body.state, ...effects } }];\n"
+      }
+    },
+    {
+      "name": "Input Error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        200,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-error",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Respond 400 (bad input)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Has GitHub Target?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        400,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-target",
+              "leftValue": "={{ $json.post }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Get GitHub Token",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        600,
+        200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_GET_GITHUB_TOKEN_WORKFLOW",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Set Issue State?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        800,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "set-state",
+              "leftValue": "={{ $('Build Comment').first().json.setState === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Set Issue State",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        100
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.github.com/repos/YOUR_GITHUB_OWNER/{{ $('Build Comment').first().json.repo }}/issues/{{ $('Build Comment').first().json.issue }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build Comment').first().json.issueState) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get GitHub Token').first().json.token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Quiet?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "quiet",
+              "leftValue": "={{ $('Build Comment').first().json.quiet === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Post Result Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/YOUR_GITHUB_OWNER/{{ $('Build Comment').first().json.repo }}/issues/{{ $('Build Comment').first().json.issue }}/comments",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: $('Build Comment').first().json.commentBody }) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get GitHub Token').first().json.token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Respond 200 (comment posted)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ id: $('Build Comment').first().json.id, state: $('Build Comment').first().json.state, comment_url: $json.html_url }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Respond 200 (no target)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        600,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ id: $json.id, state: $json.state, comment_url: null }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Respond 200 (issue state set)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ id: $('Build Comment').first().json.id, state: $('Build Comment').first().json.state, comment_url: null, issue_state: $('Build Comment').first().json.issueState.state }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Check Caller Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Who sent this callback? Only a \"valid\" caller gets past \"Caller Accepted?\"\n// (a private issue). The chain entry does not pass here: it is not an HTTP call.\n//\n// Fail closed. No onError here: n8n would hand this node's INPUT, the caller's\n// own request, to the gate. A throw stops the run and n8n answers 500.\n//\n// Never return or log a token. $env.N8N_K8S_TOKEN is n8n's own ServiceAccount\n// token (n8n-token-reviewer).\n// === BEGIN INLINE (lib/gpu_batch_caller_check.js) ===\nconst AUDIENCE = 'n8n-gpu-batch-complete';\n// The ServiceAccounts of the pods that POST here today: the batch Jobs, the\n// lane watchdog and the lane canary.\nconst ALLOWED_CALLERS = [\n  'system:serviceaccount:gpu-batch:gpu-batch-runner',\n  'system:serviceaccount:gpu-batch:gpu-batch-watchdog',\n  'system:serviceaccount:gpu-batch:gpu-batch-canary',\n];\nconst REVIEW_TIMEOUT_MS = 2000;\n\nfunction bearerToken(headers) {\n  const m = /^Bearer +(\\S+)$/i.exec(String((headers || {}).authorization || '').trim());\n  return m ? m[1] : null;\n}\n\nfunction tokenReviewBody(token) {\n  return {\n    apiVersion: 'authentication.k8s.io/v1',\n    kind: 'TokenReview',\n    spec: { token, audiences: [AUDIENCE] },\n  };\n}\n\n// The API server says who; the audience and the allowlist are ours to check.\n// It must echo our audience: one that ignores audiences would accept any token.\nfunction judgeReview(review) {\n  const status = review && review.status;\n  if (!status || typeof status !== 'object') return { outcome: 'review unavailable', detail: 'no status in the answer' };\n  if (status.authenticated !== true) {\n    return { outcome: /audience/i.test(String(status.error || '')) ? 'wrong audience' : 'token not valid' };\n  }\n  if (!(Array.isArray(status.audiences) && status.audiences.includes(AUDIENCE))) return { outcome: 'wrong audience' };\n  const caller = String((status.user && status.user.username) || '');\n  return { outcome: ALLOWED_CALLERS.includes(caller) ? 'valid' : 'caller not in allowlist', caller };\n}\n\n// postReview(body) sends the TokenReview and resolves to the parsed answer.\nasync function checkCaller(headers, postReview, timeoutMs = REVIEW_TIMEOUT_MS) {\n  const token = bearerToken(headers);\n  if (!token) return { outcome: 'missing token' };\n  let timer;\n  try {\n    const timeout = new Promise((resolve) => {\n      timer = setTimeout(() => resolve({ outcome: 'review unavailable', detail: `no answer in ${timeoutMs} ms` }), timeoutMs);\n    });\n    const answer = Promise.resolve(postReview(tokenReviewBody(token))).then(judgeReview);\n    return await Promise.race([answer, timeout]);\n  } catch (e) {\n    // Never the message: it can quote the request. A status or code is enough.\n    const code = [e && e.httpCode, e && e.statusCode, e && e.status, e && e.response && e.response.status, e && e.code]\n      .find((c) => /^[A-Z0-9_]{1,40}$/i.test(String(c == null ? '' : c)));\n    return { outcome: 'review unavailable', detail: `request failed (${code || 'no code'})` };\n  } finally {\n    clearTimeout(timer);\n  }\n}\n\n// Only \"valid\" is accepted. 401: no usable identity. 403: a known identity that\n// may not call here. Anything else, an outcome added later included, is 503:\n// nobody knows who this is, and the caller may ask again.\nconst REFUSALS = {\n  'missing token': 401, 'token not valid': 401, 'wrong audience': 401, 'caller not in allowlist': 403,\n};\nconst REFUSAL_TEXT = {\n  401: 'unauthenticated', 403: 'unauthenticated: this caller is not allowed', 503: 'caller check unavailable, try again',\n};\nfunction verdict(result) {\n  const outcome = result && result.outcome;\n  if (outcome === 'valid') return { accepted: true };\n  const status = Object.hasOwn(REFUSALS, outcome) ? REFUSALS[outcome] : 503;\n  return { accepted: false, status, refusal: REFUSAL_TEXT[status] };\n}\n\nfunction logLine(result, jobId) {\n  const v = verdict(result);\n  const safe = (s) => String(s).replace(/[^A-Za-z0-9 ._:()-]/g, '?').slice(0, 200);\n  return [\n    `gpu-batch-complete caller check: ${result.outcome}`,\n    result.detail && `detail=${safe(result.detail)}`,\n    result.caller && `caller=${safe(result.caller)}`,\n    `job=${safe(jobId || 'unknown')}`,\n    v.accepted ? '(accepted)' : `(refused, HTTP ${v.status})`,\n  ].filter(Boolean).join(' ');\n}\n// === END INLINE ===\n\nconst request = $input.first().json;\nconst result = await checkCaller(request.headers, (body) => {\n  if (!$env.N8N_K8S_TOKEN) throw Object.assign(new Error('no token'), { code: 'NO_N8N_K8S_TOKEN' });\n  return this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://kubernetes.default.svc/apis/authentication.k8s.io/v1/tokenreviews',\n    headers: { Authorization: `Bearer ${$env.N8N_K8S_TOKEN}` },\n    body,\n    json: true,\n    timeout: REVIEW_TIMEOUT_MS,\n  });\n});\nconsole.log(logLine(result, request.body && request.body.id));\nreturn [{ json: { callerCheck: result.outcome, ...verdict(result) } }];\n"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Caller Accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        -200,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "caller-accepted",
+              "leftValue": "={{ $json.accepted === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Respond Refused (401, 403, 503)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        600
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.refusal || 'caller check unavailable, try again' }) }}",
+        "options": {
+          "responseCode": "={{ $json.status || 503 }}"
+        }
+      }
+    },
+    {
+      "name": "Fail The Refused Run",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        200,
+        600
+      ],
+      "parameters": {
+        "errorMessage": "gpu-batch-complete callback refused: the caller check line in this log has the reason"
+      },
+      "notes": "The caller already has its answer. Failing the run makes the refusal visible: the Prometheus alert GpuBatchReportingWorkflowFailing counts runs that did not succeed (a private issue)."
+    },
+    {
+      "name": "Called By Chain (sub-workflow)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -200,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "name": "Delivery Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Delivery Result\": what a chain's sub-workflow call gets back\n// (a private issue). n8n returns the LAST node's output to the caller, and a\n// Respond node passes its input on, so without this node the caller would get\n// GitHub's raw answer. For a webhook caller it runs after the response and\n// changes nothing.\nconst b = $('Build Comment').first().json;\n// `refused`, not `error`: n8n would retry the caller's node on json.error.\nif (b.error) return [{ json: { refused: b.error } }];\nconst posted = $('Post Result Comment');\nconst out = { id: b.id, state: b.state, comment_url: (posted.isExecuted && posted.first().json.html_url) || null };\nif (b.setState) out.issue_state = b.issueState.state;\nreturn [{ json: out }];\n"
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Webhook (POST /webhook/gpu-batch-complete)": {
+      "main": [
+        [
+          {
+            "node": "Check Caller Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Caller Token": {
+      "main": [
+        [
+          {
+            "node": "Caller Accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Caller Accepted?": {
+      "main": [
+        [
+          {
+            "node": "Build Comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Refused (401, 403, 503)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Refused (401, 403, 503)": {
+      "main": [
+        [
+          {
+            "node": "Fail The Refused Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Comment": {
+      "main": [
+        [
+          {
+            "node": "Input Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Error?": {
+      "main": [
+        [
+          {
+            "node": "Respond 400 (bad input)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Has GitHub Target?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has GitHub Target?": {
+      "main": [
+        [
+          {
+            "node": "Get GitHub Token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 (no target)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get GitHub Token": {
+      "main": [
+        [
+          {
+            "node": "Set Issue State?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Result Comment": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (comment posted)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Issue State?": {
+      "main": [
+        [
+          {
+            "node": "Set Issue State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Issue State": {
+      "main": [
+        [
+          {
+            "node": "Quiet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quiet?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (issue state set)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post Result Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called By Chain (sub-workflow)": {
+      "main": [
+        [
+          {
+            "node": "Build Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 400 (bad input)": {
+      "main": [
+        [
+          {
+            "node": "Delivery Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 (no target)": {
+      "main": [
+        [
+          {
+            "node": "Delivery Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 (comment posted)": {
+      "main": [
+        [
+          {
+            "node": "Delivery Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 (issue state set)": {
+      "main": [
+        [
+          {
+            "node": "Delivery Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  }
+}

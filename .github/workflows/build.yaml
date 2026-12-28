@@ -17,6 +17,7 @@ on:
       - '*.md'
       - 'LICENSE'
       - '.github/CODEOWNERS'
+      - 'examples/**'   # in no image; a build on main cuts a release
   pull_request:
   workflow_dispatch:
 

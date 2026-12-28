@@ -1,0 +1,498 @@
+{
+  "name": "GPU Batch Chain — vt350-render",
+  "nodes": [
+    {
+      "name": "Webhook (POST /webhook/gpu-batch-chain-vt350-render)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gpu-batch-chain-vt350-render",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": false
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_HTTPHEADERAUTH_CREDENTIAL_ID",
+          "name": "httpHeaderAuth credential"
+        }
+      },
+      "webhookId": "00d9603f-2413-4c44-8af0-13ca4ebdb81f"
+    },
+    {
+      "name": "Validate Chain Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Validate Chain Request\": vt350-render = FreeCAD export -> Blender render (a private issue AC5).\n// Body (bin/gpu-batch-submit.py chain vt350-render): chain_id, token (minted per\n// run), notify (YOUR_GITHUB_OWNER/<repo>#<n> or absent), deadlines {export, render} (s).\n// The submitter has already written <work>/<chain_id>-export/ and -render/.\nconst body = $('Webhook (POST /webhook/gpu-batch-chain-vt350-render)').first().json.body || {};\nconst STEPS = ['export', 'render'];\nconst CHAIN = /^[a-z0-9]([-a-z0-9]{0,54}[a-z0-9])?$/;   // + \"-export\" fits a 63-char label\nconst TARGET = /^YOUR_GITHUB_OWNER\\/[A-Za-z0-9_.-]+#[0-9]+$/;\nconst ALLOWED = ['chain_id', 'token', 'notify', 'deadlines'];\nconst errors = [];\nfor (const k of Object.keys(body)) if (!ALLOWED.includes(k)) errors.push(`unknown field ${JSON.stringify(k)}`);\nif (typeof body.chain_id !== 'string' || !CHAIN.test(body.chain_id)) errors.push('chain_id is not a DNS label of at most 56 characters');\nif (typeof body.token !== 'string' || body.token.split('.').length !== 3) errors.push('token missing or not a JWT');\nif (body.notify != null && !(typeof body.notify === 'string' && TARGET.test(body.notify))) errors.push('notify must be YOUR_GITHUB_OWNER/<repo>#<n>');\nconst deadlines = {};\nconst asked = body.deadlines == null ? {} : body.deadlines;\nif (typeof asked !== 'object' || Array.isArray(asked)) errors.push('deadlines must be an object');\nelse {\n  for (const k of Object.keys(asked)) if (!STEPS.includes(k)) errors.push(`deadlines.${k}: no such step`);\n  for (const s of STEPS) {\n    const d = asked[s] == null ? 3600 : asked[s];\n    if (!Number.isInteger(d) || d < 300 || d > 14400) errors.push(`deadlines.${s} must be an integer from 300 to 14400`);\n    deadlines[s] = d;\n  }\n}\nif (errors.length) return [{ json: { error: errors.join('; ') } }];\nreturn [{ json: { chain: 'vt350-render', chain_id: body.chain_id, notify: body.notify || null, deadlines, steps: STEPS } }];\n"
+      }
+    },
+    {
+      "name": "Request OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "request-ok",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Respond 400 (bad request)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        660,
+        150
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Respond 202 (chain started)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ chain: $json.chain, chain_id: $json.chain_id, steps: $json.steps, notify: $json.notify, execution_id: $execution.id, workflow_id: $workflow.id }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "name": "Export Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Export Step Input\": the shared step loop's input for step \"export\".\n// The template is fixed here, not taken from the request.\nconst r = $('Validate Chain Request').first().json;\nreturn [{ json: {\n  token: $('Webhook (POST /webhook/gpu-batch-chain-vt350-render)').first().json.body.token,\n  // The step POSTs its result here (a private issue).\n  resumeUrl: $execution.resumeUrl,\n  chain: r.chain_id, step: 'export', jobName: `${r.chain_id}-export`, cronJob: 'freecad-sweep', deadlineS: r.deadlines.export,\n} }];\n"
+      }
+    },
+    {
+      "name": "Start export",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_SUB_GPU_BATCH_STEP",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "name": "Export OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "export-ok",
+              "leftValue": "={{ $('Step: export').first().json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Render Step Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Render Step Input\": the shared step loop's input for step \"render\".\n// The template is fixed here, not taken from the request.\nconst r = $('Validate Chain Request').first().json;\nreturn [{ json: {\n  token: $('Webhook (POST /webhook/gpu-batch-chain-vt350-render)').first().json.body.token,\n  // The step POSTs its result here (a private issue).\n  resumeUrl: $execution.resumeUrl,\n  chain: r.chain_id, step: 'render', jobName: `${r.chain_id}-render`, cronJob: 'blender-render', deadlineS: r.deadlines.render,\n} }];\n"
+      }
+    },
+    {
+      "name": "Start render",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_SUB_GPU_BATCH_STEP",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Build Report\": ONE report per chain run, through the completion\n// receiver (GPU Batch — Completion), which comments on the notify target.\n// Success: the last step's status (its outputs). Failure: the first failed\n// step's status, with its log tail. The step specs carry notify: null, so the\n// runner itself never comments on a chain step.\n// vt350#91 AC3: on success the render job's last step (homelab gpu-batch-submit.py\n// COLOUR_AUDIT) prints `COLOUR-AUDIT <json>`, the export's colour-audit.txt count and\n// first lines. The count goes in the reason, the lines in a note (a collapsed block\n// in the comment). A missing or broken line is said in the reason and never fails\n// the chain: the images are what it is for.\nconst r = $('Validate Chain Request').first().json;\nconst results = [];\nfor (const n of ['Step: export', 'Step: render']) if ($(n).isExecuted) results.push($(n).first().json);\nconst failed = results.find((x) => x.ok !== true);\nconst pick = failed || results[results.length - 1];\nconst status = pick.status || { state: 'failed', reason: pick.reason || 'no result', outputs: [], log_tail: '' };\nconst PREFIX = 'COLOUR-AUDIT ';\nlet audit = null;\nif (!failed) {\n  for (const l of String(status.log_tail || '').split('\\n').filter((x) => x.startsWith(PREFIX)).reverse()) {\n    try {\n      const a = JSON.parse(l.slice(PREFIX.length));\n      if (a && typeof a.first === 'string' && Array.isArray(a.lines)) { audit = a; break; }\n    } catch (e) { /* the next one up */ }\n  }\n}\nlet reason = status.reason || pick.reason || '';\nlet note;\nif (!failed) {\n  reason += `; colour audit: ${audit ? audit.first : 'no COLOUR-AUDIT line in the render log'}`;\n  if (audit) {\n    const more = Number.isInteger(audit.more) && audit.more > 0\n      ? `\\n... ${audit.more} more lines in /mnt/nfs/gpu-batch/${r.chain_id}-export/out/colour-audit.txt` : '';\n    note = { title: `colour audit: ${audit.first}`, text: audit.lines.map(String).join('\\n') + more };\n  }\n}\nconst report = {\n  ...status,\n  id: pick.jobName,\n  notify: r.notify ? { github: r.notify } : null,\n  reason: `chain ${r.chain} \\`${r.chain_id}\\`, step ${pick.step}: ${reason}`,\n  ...(audit ? { colour_audit: audit, note } : {}),\n  chain: { name: r.chain, id: r.chain_id, steps: results.map((x) => ({ step: x.step, job: x.jobName, ok: x.ok === true, reason: x.reason })) },\n};\nreturn [{ json: { chain_id: r.chain_id, ok: !failed, report } }];\n"
+      }
+    },
+    {
+      "name": "Post Report",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_ID_OF_GPU_BATCH_COMPLETION",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "name": "Check Delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Check Delivery\": GPU Batch — Completion, called as a sub-workflow\n// (a private issue), answers { id, state, comment_url } once the comment exists, or\n// { refused } for a report it refused. Only an answer about THIS report counts:\n// an empty one, or a notify target with no comment URL, means nobody was told.\n// Then fail the execution so it shows as an error (saveDataErrorExecution: all).\nconst b = $('Build Report').first().json;\nconst resp = $input.first().json || {};\nconst fail = (why) => { throw new Error(`chain ${b.chain_id}: ${why} (${JSON.stringify(resp).slice(0, 300)})`); };\nif (resp.refused) fail('the completion workflow refused the report');\nif (resp.id !== b.report.id) fail('no delivery result for this report');\nif (b.report.notify && !resp.comment_url) fail('the completion workflow posted no comment');\nreturn [{ json: { chain_id: b.chain_id, ok: b.ok, comment_url: resp.comment_url || null } }];\n"
+      }
+    },
+    {
+      "name": "Wait: export",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Export Step Input').first().json.deadlineS + 9000 }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "8929553f-6978-47ff-88e5-70590aedc1ac"
+    },
+    {
+      "name": "Step: export",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1210,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step: export\": the export step's result, as the step sub-workflow\n// POSTed it to this execution's resume URL (a private issue). The Wait before\n// this node resumes on that POST, or on its time limit: then nothing came back\n// and the step is reported as failed, so the chain still ends with ONE report.\nconst want = $('Export Step Input').first().json;\nconst w = $input.first().json;\nconst b = w && w.body;\nif (b && typeof b === 'object' && b.jobName === want.jobName && b.step === want.step && typeof b.ok === 'boolean') {\n  return [{ json: b }];\n}\nconst limitS = want.deadlineS + 9000;\nconst reason = b === undefined\n  ? `no result from the step within ${limitS} s: the step sub-workflow stopped without reporting back (a private issue)`\n  : `the step reported back something that is not ${want.jobName}'s result`;\nreturn [{ json: { chain: want.chain, step: want.step, jobName: want.jobName, cronJob: want.cronJob, ok: false, reason, k8s: null,\n  status: { id: want.jobName, state: 'failed', reason, log_tail: '', outputs: [], guard: null, notify: null } } }];\n"
+      }
+    },
+    {
+      "name": "Wait: render",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "limitWaitTime": true,
+        "limitType": "afterTimeInterval",
+        "resumeAmount": "={{ $('Render Step Input').first().json.deadlineS + 9000 }}",
+        "resumeUnit": "seconds",
+        "options": {}
+      },
+      "webhookId": "99e05a9a-67eb-4810-8861-0a59b4982be3"
+    },
+    {
+      "name": "Step: render",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1870,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// jsCode of \"Step: render\": the render step's result, as the step sub-workflow\n// POSTed it to this execution's resume URL (a private issue). The Wait before\n// this node resumes on that POST, or on its time limit: then nothing came back\n// and the step is reported as failed, so the chain still ends with ONE report.\nconst want = $('Render Step Input').first().json;\nconst w = $input.first().json;\nconst b = w && w.body;\nif (b && typeof b === 'object' && b.jobName === want.jobName && b.step === want.step && typeof b.ok === 'boolean') {\n  return [{ json: b }];\n}\nconst limitS = want.deadlineS + 9000;\nconst reason = b === undefined\n  ? `no result from the step within ${limitS} s: the step sub-workflow stopped without reporting back (a private issue)`\n  : `the step reported back something that is not ${want.jobName}'s result`;\nreturn [{ json: { chain: want.chain, step: want.step, jobName: want.jobName, cronJob: want.cronJob, ok: false, reason, k8s: null,\n  status: { id: want.jobName, state: 'failed', reason, log_tail: '', outputs: [], guard: null, notify: null } } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook (POST /webhook/gpu-batch-chain-vt350-render)": {
+      "main": [
+        [
+          {
+            "node": "Validate Chain Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Chain Request": {
+      "main": [
+        [
+          {
+            "node": "Request OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request OK?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202 (chain started)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 (bad request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202 (chain started)": {
+      "main": [
+        [
+          {
+            "node": "Export Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export Step Input": {
+      "main": [
+        [
+          {
+            "node": "Start export",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export OK?": {
+      "main": [
+        [
+          {
+            "node": "Render Step Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Step Input": {
+      "main": [
+        [
+          {
+            "node": "Start render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Post Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Report": {
+      "main": [
+        [
+          {
+            "node": "Check Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start export": {
+      "main": [
+        [
+          {
+            "node": "Wait: export",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: export": {
+      "main": [
+        [
+          {
+            "node": "Step: export",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step: export": {
+      "main": [
+        [
+          {
+            "node": "Export OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start render": {
+      "main": [
+        [
+          {
+            "node": "Wait: render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait: render": {
+      "main": [
+        [
+          {
+            "node": "Step: render",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step: render": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveExecutionProgress": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  }
+}
